@@ -20,7 +20,7 @@ Tavily-backed web search **and** page fetching for DeepSeek Harness: multi-key p
 - **Fetch takeover (off by default)** — maps `web_fetch` to Tavily `/extract`, returning plain text (never HTML, which DSH would convert a second time); extraction depth and output format are configurable. Turn it on in settings when you want Tavily to handle fetching too
 - **Call history and chart** — every call is recorded (key, endpoint, outcome, duration, `request_id`) and drawn as a 14-day call-count chart; the file is bounded by both an entry cap and a 30-day window
 - **Independent toggles** — search and fetch can be switched back to the official providers separately
-- **Zero runtime dependencies** — plain ESM, no build step
+- **One runtime dependency** — `@deepseek-ai/schemastery`, the schema library DSH itself uses. It is pinned under `dependencies` on purpose: profiles hoist an older copy when another plugin pins one (see [ADR-0003](./docs/adr/0003-dsh-coupling-surface.md)), and the settings schema must not break because of that. Plain ESM, no build step
 
 > **Shipped:** the whole spec — search takeover and its toggle, the key pool (single key,
 > pasted batch, bulk removal), failover with cooldown, search parameters, the scheduling

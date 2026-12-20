@@ -247,6 +247,28 @@ namespace the plugin registers:
 `test/settings-stub.mjs` reproduces both the schema validation (same `settingsSchema()`) and the
 volatile-accessor liveness, so the unit tests exercise the real shape rather than a plain object.
 
+**`schemastery` itself is a runtime dependency, and that is deliberate** (ADR-0003, coupling
+point 24). It is the one exception to "host packages go in `peerDependencies`". A profile using
+`nodeLinker: hoisted` where another plugin pins an exact older schemastery (as `dsh-git-worktree`
+does with `3.18.2`) will otherwise hand us that copy, and `volatile()` only exists from **3.18.3**
+— `Config` is evaluated at module scope, so the import itself throws and the provider is never
+registered. Declaring it under `dependencies` with a `^3.18.3` floor forces pnpm to give this
+package its own nested copy.
+
+When re-adapting, verify three things:
+
+1. **Does `volatile()` still exist, and does `extra('volatile', true)` still write the same
+   `meta.volatile` bit?** `lib/settings.js` prefers `.volatile()` and falls back to `extra()`
+   (`COMPAT-7`). If that meta key is renamed, both paths break and the settings fields vanish
+   silently.
+2. **Is the resolved version actually ≥3.18.3 on a real profile?** Check with
+   `node -e "console.log(require('<profile>/node_modules/@deepseek-ai/schemastery/package.json').version)"`.
+   The unit tests resolve this repo's own devDependency (3.18.4), so a green suite does **not**
+   prove the runtime copy is new enough — that gap is exactly what caused the 2026-09-27 outage.
+3. **Does the resolved config still come back as a live accessor?** On a genuinely old copy the
+   fallback yields a plain value, so `_commitVolatile()` finds no reference and panel edits need a
+   restart. Search and fetch keep working; only liveness is lost.
+
 ### 8. Manifest fields
 
 **Where:** `dsh-package-manifest/lib/types/types.d.ts`, interface `DshManifest`.

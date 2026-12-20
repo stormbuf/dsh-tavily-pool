@@ -214,6 +214,24 @@ DSH 0.1.7 把整个模型换掉了。设置是**本插件自己那条 loader 行
 `test/settings-stub.mjs` 同时复刻了 schema 校验（用**同一份** `settingsSchema()`）与 volatile
 访问器那条活链路，单测因此压的是真实形状，而不是一个纯对象。
 
+**`schemastery` 本身是运行时依赖，这是刻意的**（ADR-0003 耦合点 24）。它是「宿主包全走
+`peerDependencies`」的**唯一**例外。profile 用 `nodeLinker: hoisted` 时，若别的插件把一份更旧的
+schemastery 精确锁住（`dsh-git-worktree` 就是 `3.18.2`），那份副本会被提升到顶层交给我们；而
+`volatile()` 是 **3.18.3 起**才有的——`Config` 在模块作用域求值，于是 import 本身就抛错，提供方
+从未注册。声明到 `dependencies` 并把下限抬到 `^3.18.3`，pnpm 才**必须**给本包另建一份嵌套副本。
+
+重适配时逐条核对三件事：
+
+1. **`volatile()` 是否还在，`extra('volatile', true)` 是否仍写同一个 `meta.volatile` 位？**
+   `lib/settings.js` 优先用 `.volatile()`、缺失时退回 `extra()`（`COMPAT-7`）。若那个 meta 键改了名，
+   两条路径会一起失效，症状是设置项**静默消失**。
+2. **真实 profile 上解析到的版本是否真的 ≥3.18.3？** 用
+   `node -e "console.log(require('<profile>/node_modules/@deepseek-ai/schemastery/package.json').version)"`
+   查。单测解析的是本仓库自己的 devDependency（3.18.4），所以**测试全绿并不能证明运行期那份够新**
+   ——2026-09-27 那次事故正是这个缺口。
+3. **解析出的 config 是否仍是活动访问器？** 在真正陈旧的副本上回落给出的是纯值，`_commitVolatile()`
+   找不到引用，面板改动需重启才生效。搜索与抓取照常工作，只有热更新这一项不生效。
+
 ### 8. 清单字段
 
 **看哪里：** `dsh-package-manifest/lib/types/types.d.ts` 的 `DshManifest` 接口。

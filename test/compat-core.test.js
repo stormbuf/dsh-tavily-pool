@@ -191,12 +191,49 @@ describe('DOC-1：包清单完整，且发布出去的内容是完整的', () =>
     assert.equal(pkg.dsh.client.platform, 'web');
   });
 
-  test('零运行时依赖', async () => {
-    // 宿主包全走 peerDependencies，业务代码只用 node: 内置模块。声明成 dependencies 会让
-    // 用户在 profile 目录里多装一份宿主包，那份副本与宿主自己的版本可能不同——而插件在
+  test('运行时依赖只有 schemastery 一项，且它是唯一被允许的例外', async () => {
+    // 宿主包原则上全走 peerDependencies，业务代码只用 node: 内置模块。声明成 dependencies
+    // 会让用户在 profile 目录里多装一份宿主包，那份副本与宿主自己的版本可能不同——而插件在
     // 运行期经 `ctx` 拿到的永远是宿主那一份，于是两份会悄悄分叉。
+    //
+    // **`@deepseek-ai/schemastery` 是 2026-09-27 明确批准的例外**（见 docs/adr/0003）。
+    // 它必须自带一份，否则插件在别人的机器上会整个加载失败：
+    //
+    //   profile 用 `nodeLinker: hoisted`，而 `dsh-git-worktree` 把 schemastery 写成
+    //   `dependencies: "3.18.2"`（精确锁死；registry 上 18 个版本全都锁成精确版本，
+    //   0.7.5 起是 3.18.2、更早的 11 个是 3.18.1，两者都没有 volatile()）。这份旧副本
+    //   被提升到 profile 顶层，`autoInstallPeers: false` 又让我们这份 peer 不会另得嵌套
+    //   副本——于是顶层那份就是我们的。而 `volatile()` 是 3.18.3 起才有的 API，
+    //   `index.js` 顶层的 `Config` 求值当场抛 TypeError，`apply()` 没机会跑、提供方不注册，
+    //   用户看到的是一句 `configured web provider "tavily" is not registered`。
+    //
+    // 声明成 dependencies 且下限抬到 `^3.18.3` 后，pnpm 因版本冲突**必须**为本插件另建一份
+    // 嵌套副本（实测：顶层仍是 git-worktree 的 3.18.2，本插件解析到 3.18.4），两份互不干扰。
+    //
+    // 分叉风险在这个库上是有界的：宿主自己的 `dsh-settings` 就用 `new z(schema.toJSON())`
+    // 跨实例搬运 schema（`plainSchema()`），即「两份 schemastery 共存」本就是宿主支持的路径。
     const pkg = await manifest();
-    assert.deepEqual(pkg.dependencies ?? {}, {});
+    assert.deepEqual(
+      Object.keys(pkg.dependencies ?? {}),
+      ['@deepseek-ai/schemastery'],
+      '运行时依赖只允许 schemastery 这一项例外；新增任何一项都要先改 docs/adr/0003',
+    );
+    assert.equal(
+      pkg.dependencies['@deepseek-ai/schemastery'],
+      '^3.18.3',
+      'schemastery 的下限必须是 3.18.3——volatile() 从该版本起才存在，声明成 ^3.18.2 会让 pnpm 满足于一份没有它的副本',
+    );
+  });
+
+  test('schemastery 不得同时出现在 peerDependencies 里', async () => {
+    // 同一声明两份会让 pnpm 的解析意图变得含混：peer 那一份在 `autoInstallPeers: false`
+    // 下不会自动安装，留着它只会让人以为「宿主会提供」，而那正是本次事故的错误假设。
+    const pkg = await manifest();
+    assert.equal(
+      Object.hasOwn(pkg.peerDependencies ?? {}, '@deepseek-ai/schemastery'),
+      false,
+      'schemastery 已是运行时依赖，不该再声明为 peer',
+    );
   });
 
   test('files 白名单收全了运行期需要的每一个文件', async () => {
